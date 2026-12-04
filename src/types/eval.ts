@@ -1,13 +1,25 @@
 export type EvalCategory = 'json' | 'reasoning' | 'summary' | 'code';
 
+export type ProviderId = 'gemini' | 'openrouter' | 'groq';
+
+export interface ProviderKeys {
+  gemini: string;
+  openrouter: string;
+  groq: string;
+}
+
 export interface ModelConfig {
-  id: string;
+  id: string; // unique id in UI
+  apiModel: string; // actual model string sent to provider API
+  provider: ProviderId;
+  providerLabel: string;
   label: string;
-  tier: 'Frontier Flash' | 'Balanced' | 'Ultra-Fast Lite';
-  inputPricePer1M: number; // USD per 1M input tokens
+  tier: string;
+  inputPricePer1M: number; // USD per 1M input tokens (0 for free tier)
   outputPricePer1M: number; // USD per 1M output tokens
   color: string;
   description: string;
+  isFreeTier?: boolean;
 }
 
 export interface EvalCase {
@@ -23,19 +35,19 @@ export interface EvalCase {
 }
 
 export interface DeterministicMetrics {
-  jsonValid: boolean | null; // null when not applicable
+  jsonValid: boolean | null;
   jsonKeysRatio: number | null;
-  keywordCoverage: number; // 0..1
+  keywordCoverage: number;
   constraintPass: boolean;
-  tokenF1: number; // 0..1
-  deterministicScore: number; // 0..100
+  tokenF1: number;
+  deterministicScore: number;
 }
 
 export interface JudgeEvaluation {
-  accuracy: number; // 0..5
-  adherence: number; // 0..5
-  clarity: number; // 0..5
-  overallPct: number; // 0..100
+  accuracy: number;
+  adherence: number;
+  clarity: number;
+  overallPct: number;
   rationale: string;
   judgeMode: 'llm-judge' | 'rubric-sim';
 }
@@ -50,7 +62,7 @@ export interface CaseRunResult {
   costUsd: number;
   metrics: DeterministicMetrics;
   judge: JudgeEvaluation;
-  finalScore: number; // 0..100
+  finalScore: number;
   mode: 'live' | 'demo';
   error?: string;
 }
@@ -65,6 +77,6 @@ export interface ModelAggregate {
   totalCostUsd: number;
   costPer1kUsd: number;
   totalTokens: number;
-  passRate: number; // % of cases >= 75
-  valueIndex: number; // quality per cost efficiency
+  passRate: number;
+  valueIndex: number;
 }

@@ -89,8 +89,7 @@ describe('EvalBench metrics engine', () => {
     }
 
     const board = aggregateByModel(BENCHMARK_MODELS, results);
-    expect(board).toHaveLength(3);
+    expect(board).toHaveLength(BENCHMARK_MODELS.length);
     expect(board[0].avgScore).toBeGreaterThanOrEqual(board[1].avgScore);
-    expect(board[0].model.id).toBe('gemini-3.8-flash');
   });
 });

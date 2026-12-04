@@ -18,10 +18,28 @@ import { DEFAULT_EVAL_CASES } from './data/benchmarkCases';
 import { BENCHMARK_MODELS } from './data/models';
 import { aggregateByModel } from './engine/metrics';
 import { runEvalSuite } from './engine/runner';
-import type { CaseRunResult, EvalCase } from './types/eval';
+import type { CaseRunResult, EvalCase, ProviderKeys } from './types/eval';
 
 const THEME_KEY = 'evalbench_theme_v1';
-const API_KEY_STORAGE = 'evalbench_gemini_key_v1';
+const KEYS_STORAGE = 'evalbench_provider_keys_v1';
+
+function loadKeys(): ProviderKeys {
+  try {
+    const raw = localStorage.getItem(KEYS_STORAGE);
+    if (raw) {
+      const p = JSON.parse(raw);
+      return {
+        gemini: String(p.gemini || ''),
+        openrouter: String(p.openrouter || ''),
+        groq: String(p.groq || ''),
+      };
+    }
+    const legacy = localStorage.getItem('evalbench_gemini_key_v1') || '';
+    return { gemini: legacy, openrouter: '', groq: '' };
+  } catch {
+    return { gemini: '', openrouter: '', groq: '' };
+  }
+}
 
 export function App() {
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
@@ -30,17 +48,20 @@ export function App() {
     return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
   });
 
-  const [apiKey, setApiKey] = useState<string>(
-    () => localStorage.getItem(API_KEY_STORAGE) ?? '',
-  );
-  const [apiDraft, setApiDraft] = useState('');
+  const [keys, setKeys] = useState<ProviderKeys>(loadKeys);
+  const [keysDraft, setKeysDraft] = useState<ProviderKeys>(keys);
   const [isApiModalOpen, setIsApiModalOpen] = useState(false);
   const [isCaseModalOpen, setIsCaseModalOpen] = useState(false);
 
   const [cases, setCases] = useState<EvalCase[]>(DEFAULT_EVAL_CASES);
-  const [selectedModelIds, setSelectedModelIds] = useState<string[]>(
-    BENCHMARK_MODELS.map((m) => m.id),
-  );
+  const [selectedModelIds, setSelectedModelIds] = useState<string[]>([
+    'gemini-3.8-flash',
+    'openai-gpt-4o-mini',
+    'anthropic-claude-haiku',
+    'xai-grok-3-mini',
+    'perplexity-sonar',
+    'groq-llama-70b',
+  ]);
   const [useLlmJudge, setUseLlmJudge] = useState(true);
 
   const [isRunning, setIsRunning] = useState(false);
@@ -51,6 +72,8 @@ export function App() {
     document.documentElement.setAttribute('data-theme', theme);
     localStorage.setItem(THEME_KEY, theme);
   }, [theme]);
+
+  const connectedCount = [keys.gemini, keys.openrouter, keys.groq].filter((k) => k.trim()).length;
 
   const activeModels = useMemo(
     () => BENCHMARK_MODELS.filter((m) => selectedModelIds.includes(m.id)),
@@ -65,7 +88,7 @@ export function App() {
   const toggleModel = (id: string) => {
     setSelectedModelIds((prev) => {
       if (prev.includes(id)) {
-        if (prev.length === 1) return prev; // keep at least 1 model selected
+        if (prev.length === 1) return prev;
         return prev.filter((x) => x !== id);
       }
       return [...prev, id];
@@ -75,13 +98,17 @@ export function App() {
   const handleRunSuite = async () => {
     if (activeModels.length === 0 || cases.length === 0) return;
     setIsRunning(true);
-    setProgress({ done: 0, total: cases.length * activeModels.length, label: 'Iniciando suíte...' });
+    setProgress({
+      done: 0,
+      total: cases.length * activeModels.length,
+      label: 'Iniciando suíte multi-provedor...',
+    });
     try {
       const out = await runEvalSuite({
         cases,
         models: activeModels,
-        apiKey,
-        useLlmJudge: Boolean(apiKey) && useLlmJudge,
+        keys,
+        useLlmJudge: connectedCount > 0 && useLlmJudge,
         onProgress: (done, total, label) => setProgress({ done, total, label }),
       });
       setResults(out);
@@ -90,12 +117,15 @@ export function App() {
     }
   };
 
-  const handleSaveApiKey = (e: React.FormEvent) => {
+  const handleSaveKeys = (e: React.FormEvent) => {
     e.preventDefault();
-    const cleaned = apiDraft.trim();
-    setApiKey(cleaned);
-    if (cleaned) localStorage.setItem(API_KEY_STORAGE, cleaned);
-    else localStorage.removeItem(API_KEY_STORAGE);
+    const cleaned: ProviderKeys = {
+      gemini: keysDraft.gemini.trim(),
+      openrouter: keysDraft.openrouter.trim(),
+      groq: keysDraft.groq.trim(),
+    };
+    setKeys(cleaned);
+    localStorage.setItem(KEYS_STORAGE, JSON.stringify(cleaned));
     setIsApiModalOpen(false);
   };
 
@@ -112,27 +142,29 @@ export function App() {
           <div>
             <h1 className="brand-title">EvalBench</h1>
             <p className="brand-sub">
-              Framework de LLM Evals · Qualidade, Custo & Latência entre Modelos
+              LLM Evals Multi-Provedor · Gemini, ChatGPT, Claude, Grok, Perplexity & Llama
             </p>
           </div>
         </div>
 
         <div className="header-right">
-          <span className={`status-chip ${apiKey ? 'live' : ''}`}>
+          <span className={`status-chip ${connectedCount > 0 ? 'live' : ''}`}>
             <span className="dot" />
-            {apiKey ? 'API Real (Gemini)' : 'Modo Demo (Offline)'}
+            {connectedCount > 0
+              ? `${connectedCount} provedor(es) conectado(s)`
+              : 'Modo Demo (Offline)'}
           </span>
 
           <button
             type="button"
             className="btn btn-secondary"
             onClick={() => {
-              setApiDraft(apiKey);
+              setKeysDraft(keys);
               setIsApiModalOpen(true);
             }}
           >
-            {apiKey ? <Sparkles size={15} /> : <KeyRound size={15} />}
-            {apiKey ? 'Chave Conectada' : 'Conectar Gemini API'}
+            {connectedCount > 0 ? <Sparkles size={15} /> : <KeyRound size={15} />}
+            Provedores & Chaves
           </button>
 
           <button
@@ -152,7 +184,7 @@ export function App() {
           <div>
             <h2 className="panel-title">Configurar Suíte de Avaliação</h2>
             <p className="panel-sub">
-              Selecione os modelos e os desafios para comparar qualidade, latência e custo lado a lado
+              Modelos com chave conectada rodam em API Real; os demais rodam em Demo automaticamente
             </p>
           </div>
           <button
@@ -202,6 +234,7 @@ export function App() {
             <div className="model-chips">
               {BENCHMARK_MODELS.map((m) => {
                 const active = selectedModelIds.includes(m.id);
+                const isLiveReady = Boolean(keys[m.provider]?.trim());
                 return (
                   <button
                     key={m.id}
@@ -212,12 +245,28 @@ export function App() {
                     <div className="model-left">
                       <span className="color-bar" style={{ backgroundColor: m.color }} />
                       <div>
-                        <div className="model-name">{m.label}</div>
-                        <div className="model-meta">{m.description}</div>
+                        <div className="model-name">
+                          {m.label}{' '}
+                          <span
+                            style={{
+                              fontSize: 10.5,
+                              fontWeight: 600,
+                              color: isLiveReady ? 'var(--good)' : 'var(--text-faint)',
+                              marginLeft: 4,
+                            }}
+                          >
+                            {isLiveReady ? '● Live' : '○ Demo'}
+                          </span>
+                        </div>
+                        <div className="model-meta">
+                          {m.providerLabel} · {m.description}
+                        </div>
                       </div>
                     </div>
-                    <span className="mono" style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                      ${m.inputPricePer1M}/${m.outputPricePer1M}
+                    <span className="mono" style={{ fontSize: 11, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
+                      {m.inputPricePer1M === 0 && m.outputPricePer1M === 0
+                        ? 'Grátis'
+                        : `$${m.inputPricePer1M}/${m.outputPricePer1M}`}
                     </span>
                   </button>
                 );
@@ -231,10 +280,10 @@ export function App() {
             <input
               type="checkbox"
               checked={useLlmJudge}
-              disabled={!apiKey}
+              disabled={connectedCount === 0}
               onChange={(e) => setUseLlmJudge(e.target.checked)}
             />
-            Usar <strong>LLM-as-a-Judge</strong> (Gemini 3.8 Flash avalia cada resposta no modo API Real)
+            Usar <strong>LLM-as-a-Judge</strong> nas chamadas reais
           </label>
 
           <button
@@ -246,9 +295,7 @@ export function App() {
             <Play size={15} />
             {isRunning
               ? 'Executando Evals...'
-              : apiKey
-                ? `Rodar Benchmark Real (${cases.length * activeModels.length} chamadas)`
-                : `Rodar Benchmark Demo (${cases.length * activeModels.length} testes)`}
+              : `Rodar Benchmark (${cases.length * activeModels.length} testes)`}
           </button>
         </div>
 
@@ -290,7 +337,7 @@ export function App() {
           <div className="modal-card" role="dialog" aria-modal="true" aria-labelledby="api-modal-t">
             <div className="panel-head" style={{ marginBottom: 10 }}>
               <h2 id="api-modal-t" className="panel-title">
-                Conectar Google Gemini API
+                Provedores & Chaves de API
               </h2>
               <button
                 type="button"
@@ -302,44 +349,77 @@ export function App() {
               </button>
             </div>
             <p className="panel-sub" style={{ marginBottom: 14 }}>
-              Cole sua chave gratuita do{' '}
-              <a
-                href="https://aistudio.google.com/apikey"
-                target="_blank"
-                rel="noreferrer"
-                style={{ color: 'var(--brand)', fontWeight: 600 }}
-              >
-                Google AI Studio
-              </a>{' '}
-              para rodar o benchmark real medindo latência (ms), tokens reais e LLM-as-a-Judge. Fica
-              salva localmente no seu navegador.
+              Conecte 1 ou mais provedores (salvos localmente no seu navegador). Modelos sem chave
+              continuam rodando no <strong>Modo Demo</strong>.
             </p>
-            <form onSubmit={handleSaveApiKey} className="form-stack">
+            <form onSubmit={handleSaveKeys} className="form-stack">
               <div className="field">
-                <label htmlFor="eval-api-key">Gemini API Key</label>
+                <label htmlFor="key-gemini">
+                  Google AI Studio (Gemini 3.8 Flash / 3.5 Lite — Grátis) ·{' '}
+                  <a
+                    href="https://aistudio.google.com/apikey"
+                    target="_blank"
+                    rel="noreferrer"
+                    style={{ color: 'var(--brand)' }}
+                  >
+                    Gerar chave
+                  </a>
+                </label>
                 <input
-                  id="eval-api-key"
+                  id="key-gemini"
                   type="password"
                   placeholder="AQ... ou AIza..."
-                  value={apiDraft}
-                  onChange={(e) => setApiDraft(e.target.value)}
+                  value={keysDraft.gemini}
+                  onChange={(e) => setKeysDraft((k) => ({ ...k, gemini: e.target.value }))}
                   autoComplete="off"
                 />
               </div>
-              <div className="modal-actions">
-                {apiKey && (
-                  <button
-                    type="button"
-                    className="btn btn-ghost"
-                    onClick={() => {
-                      setApiKey('');
-                      localStorage.removeItem(API_KEY_STORAGE);
-                      setIsApiModalOpen(false);
-                    }}
+
+              <div className="field">
+                <label htmlFor="key-openrouter">
+                  OpenRouter (1 chave → ChatGPT, Claude, Grok, Perplexity + Llama :free) ·{' '}
+                  <a
+                    href="https://openrouter.ai/keys"
+                    target="_blank"
+                    rel="noreferrer"
+                    style={{ color: 'var(--brand)' }}
                   >
-                    Desconectar
-                  </button>
-                )}
+                    Gerar chave grátis
+                  </a>
+                </label>
+                <input
+                  id="key-openrouter"
+                  type="password"
+                  placeholder="sk-or-v1-..."
+                  value={keysDraft.openrouter}
+                  onChange={(e) => setKeysDraft((k) => ({ ...k, openrouter: e.target.value }))}
+                  autoComplete="off"
+                />
+              </div>
+
+              <div className="field">
+                <label htmlFor="key-groq">
+                  Groq (Llama 3.3 70B ultrarrápido — Plano Grátis) ·{' '}
+                  <a
+                    href="https://console.groq.com/keys"
+                    target="_blank"
+                    rel="noreferrer"
+                    style={{ color: 'var(--brand)' }}
+                  >
+                    Gerar chave grátis
+                  </a>
+                </label>
+                <input
+                  id="key-groq"
+                  type="password"
+                  placeholder="gsk_..."
+                  value={keysDraft.groq}
+                  onChange={(e) => setKeysDraft((k) => ({ ...k, groq: e.target.value }))}
+                  autoComplete="off"
+                />
+              </div>
+
+              <div className="modal-actions">
                 <button
                   type="button"
                   className="btn btn-secondary"
@@ -348,7 +428,7 @@ export function App() {
                   Cancelar
                 </button>
                 <button type="submit" className="btn btn-primary">
-                  Salvar chave
+                  Salvar chaves
                 </button>
               </div>
             </form>

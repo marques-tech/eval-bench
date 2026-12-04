@@ -72,6 +72,9 @@ export function SideBySideCompare({ cases, models, results }: SideBySideCompareP
                     }}
                   />
                   <strong>{model?.label ?? res.modelId}</strong>
+                  <span className="metric-tag" style={{ fontSize: 10.5 }}>
+                    {res.mode === 'live' ? 'API Real' : 'Demo'}
+                  </span>
                 </div>
                 <span className={`score-pill mono ${tone}`}>{res.finalScore}/100</span>
               </div>
